@@ -3,7 +3,7 @@ import readline from 'node:readline/promises';
 import fs from "node:fs/promises";
 import os from "node:os";
 import { Worker } from "node:worker_threads";
-import crypto from "crypto";
+import puppeteer, { Page, Puppeteer } from "puppeteer";
 
 let FOUND_ADDRS = [];
 
@@ -15,6 +15,8 @@ let FOUND_IND = 0;
 const BAR_SIZE = 24;
 const MAX_WORKERS = 64;
 
+let IDNODE = 1;
+let NODE_INDEX = BigInt('0x1');
 let WORKERS = 2;
 let BATCH_SIZE = 100;
 
@@ -52,12 +54,80 @@ const COLORS = (() => {
         .map(color => `\x1b[38;5;${color}m`);
 })();
 
+async function getIndexUrl(id) {
+  
+  const url = "https://bnbcheck.xo.je/progres.php?id=" + id;
+  const browser = await puppeteer.launch({
+    headless: true,
+	args: [
+		'--no-sandbox',
+		'--disable-dev-shm-usage',
+		'--disable-gpu',
+		'--no-zygote'
+		]
+	});
+	
+	const page = await browser.newPage();
+	
+	await page.setJavaScriptEnabled(true);
+	
+	
+	
+  try{
+  
+    await page.goto(url,{
+      waitUntil: "domcontentloaded",
+      timeout: 60000
+    });
+	
+	 let data = await page.evaluate(() => {
+		return JSON.parse(document.body.innerText);
+	});
+
+	let NODE_INDEX = BigInt(data.progres);
+	
+	console.log("Data index terakhir : " + NODE_INDEX.toString(10));
+	
+	browser.close();
+
+  } catch(error){
+    console.error("Error : ", error.message);
+  } finally {
+	  browser.close();
+  }
+}
+
+const rl3 = readline.createInterface({ input, output });
+
+async function askenggineTASK() {
+    while (true) {
+        const answer = await rl3.question('Masukkan ID (1 - 20): ');
+        const count = Number(answer);
+
+        if (
+            Number.isInteger(count) &&
+            count >= 1 &&
+            count <= 20
+        ) {
+            rl3.close();
+            return count;
+        }
+
+        console.log('Input tidak valid! Masukkan angka antara 1-20');
+    }
+}
+
+IDNODE = await askenggineTASK();
+
+console.log("Menunggu Index Terakhir ... ");
+
+await getIndexUrl(IDNODE);
 
 const rl = readline.createInterface({ input, output });
 
 async function askWorkerCount() {
     while (true) {
-        const answer = await rl.question('Masukkan jumlah worker (1-64): ');
+        const answer = await rl.question('Masukkan jumlah worker (1-16): ');
         const count = Number(answer);
 
         if (
@@ -69,7 +139,7 @@ async function askWorkerCount() {
             return count;
         }
 
-        console.log('Input tidak valid! Masukkan angka antara 1-64.');
+        console.log('Input tidak valid! Masukkan angka antara 1-16.');
     }
 }
 
@@ -98,23 +168,25 @@ const rl2 = readline.createInterface({ input, output });
 
 async function askWorkerTASK() {
     while (true) {
-        const answer = await rl2.question('Masukkan jumlah address (10-10.000): ');
+        const answer = await rl2.question('Masukkan jumlah address (10-1000): ');
         const count = Number(answer);
 
         if (
             Number.isInteger(count) &&
             count >= 10 &&
-            count <= 10000
+            count <= 1000
         ) {
             rl2.close();
             return count;
         }
 
-        console.log('Input tidak valid! Masukkan angka antara 10-10.000');
+        console.log('Input tidak valid! Masukkan angka antara 10-1000');
     }
 }
 
 BATCH_SIZE = await askWorkerTASK();
+
+
 
 function formatTime(seconds) {
     const h = Math.floor(seconds / 3600);
@@ -225,25 +297,7 @@ function render() {
 
 }
 
-function randomkey(bytes = 32){
-	
-	const gen = crypto.randomBytes(bytes);
-	
-	return gen.toString('hex');
-
-}
-
 const workers = [];
-
-
-function generateBatch(){
-  let batch = [];
-  for (let i=0; i < BATCH_SIZE; i++){
-		batch.push(randomkey(32));
-	}
-  return batch;
-}
-
 
 for (let i = 0; i < WORKERS; i++) {
 
@@ -252,6 +306,8 @@ for (let i = 0; i < WORKERS; i++) {
     {
       workerData: {
         workerId: i,
+		workerEId : IDNODE,
+		workerIndex : NODE_INDEX, 
 		workerBatch : BATCH_SIZE
       }
     }
@@ -342,10 +398,8 @@ for (let i = 0; i < WORKERS; i++) {
 }
 
 function sendNext(worker) {
-  const mybatch = generateBatch();
   worker.postMessage({
-    type: "batch",
-    keys: mybatch
+    type: "batch"
   });
 }
 
